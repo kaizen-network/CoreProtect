@@ -10,6 +10,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.DoubleChest;
@@ -23,6 +24,11 @@ import org.bukkit.block.data.Waterlogged;
 import org.bukkit.block.data.type.Bed;
 import org.bukkit.block.data.type.Bed.Part;
 import org.bukkit.block.data.type.Cake;
+import org.bukkit.block.data.type.RespawnAnchor;
+import org.bukkit.block.data.type.Scaffolding;
+import org.bukkit.block.data.type.SeaPickle;
+import org.bukkit.block.data.type.Slab;
+import org.bukkit.block.data.type.Snow;
 import org.bukkit.block.data.type.TurtleEgg;
 import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.Entity;
@@ -37,6 +43,8 @@ import org.bukkit.inventory.BlockInventoryHolder;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.util.Vector;
 
 import net.coreprotect.CoreProtect;
 import net.coreprotect.bukkit.BukkitAdapter;
@@ -44,6 +52,7 @@ import net.coreprotect.config.Config;
 import net.coreprotect.config.ConfigHandler;
 import net.coreprotect.consumer.Queue;
 import net.coreprotect.language.Phrase;
+import net.coreprotect.listener.block.BlockExplodeListener;
 import net.coreprotect.listener.block.CampfireStartListener;
 import net.coreprotect.listener.player.inspector.BlockInspector;
 import net.coreprotect.listener.player.inspector.ContainerInspector;
@@ -94,7 +103,7 @@ public final class PlayerInteractListener implements Listener {
         lastInspectorEvent.values().removeIf(event -> now - (long) event[0] > 1000L);
     }
 
-    static boolean hasInspectPermission(Player player) {
+    public static boolean hasInspectPermission(Player player) {
         if (player.hasPermission("coreprotect.inspect")) {
             return true;
         }
@@ -103,7 +112,7 @@ public final class PlayerInteractListener implements Listener {
         return false;
     }
 
-    static boolean beginEntityInspection(Player player, EquipmentSlot hand) {
+    static boolean shouldInspectEntity(Player player, EquipmentSlot hand) {
         String id = player.getUniqueId().toString();
         long now = System.currentTimeMillis();
         Object[] previous = lastInspectorEvent.get(id);
@@ -111,7 +120,7 @@ public final class PlayerInteractListener implements Listener {
             return false;
         }
         lastInspectorEvent.put(id, new Object[] { now, hand });
-        return hasInspectPermission(player);
+        return true;
     }
 
     private static boolean shouldInspect(PlayerInteractEvent event) {
@@ -146,6 +155,60 @@ public final class PlayerInteractListener implements Listener {
         }
 
         return null;
+    }
+
+    private static boolean isSuppressingBlockUse(Player player) {
+        if (!player.isSneaking()) {
+            return false;
+        }
+        PlayerInventory inventory = player.getInventory();
+        if (inventory == null) {
+            return false;
+        }
+        return containsItem(inventory.getItemInMainHand()) || containsItem(inventory.getItemInOffHand());
+    }
+
+    private static boolean isHoldingMaterial(Player player, Material material) {
+        PlayerInventory inventory = player.getInventory();
+        if (inventory == null) {
+            return false;
+        }
+        ItemStack mainHand = inventory.getItemInMainHand();
+        if (containsItem(mainHand) && mainHand.getType() == material) {
+            return true;
+        }
+        ItemStack offHand = inventory.getItemInOffHand();
+        return containsItem(offHand) && offHand.getType() == material;
+    }
+
+    private static void handleRespawnAnchorInteract(Player player, World world, Block interactBlock) {
+        if (isSuppressingBlockUse(player)) {
+            return;
+        }
+        Config config = Config.getConfig(world);
+        BlockData blockData = interactBlock.getBlockData();
+        if (config.PLAYER_INTERACTIONS) {
+            Queue.queuePlayerInteraction(player.getName(), interactBlock.getLocation(), Material.RESPAWN_ANCHOR, blockData.getAsString());
+        }
+        if (config.EXPLOSIONS && (!(blockData instanceof RespawnAnchor) || ((RespawnAnchor) blockData).getCharges() > 0)) {
+            BlockExplodeListener.recordRespawnAnchorInteraction(interactBlock, player.getName());
+        }
+        if (config.BLOCK_PLACE && blockData instanceof RespawnAnchor) {
+            RespawnAnchor anchor = (RespawnAnchor) blockData;
+            int beforeCharges = anchor.getCharges();
+            if (beforeCharges < anchor.getMaximumCharges() && isHoldingMaterial(player, Material.GLOWSTONE)) {
+                BlockState before = interactBlock.getState();
+                String user = player.getName();
+                Scheduler.runTask(CoreProtect.getInstance(), () -> {
+                    BlockState after = interactBlock.getState();
+                    BlockData afterData = after.getBlockData();
+                    if (after.getType() == Material.RESPAWN_ANCHOR && afterData instanceof RespawnAnchor
+                            && ((RespawnAnchor) afterData).getCharges() != beforeCharges) {
+                        Queue.queueBlockPlace(user, before, Material.RESPAWN_ANCHOR, before, Material.RESPAWN_ANCHOR, -1, 0, afterData.getAsString());
+                    }
+                }, before.getLocation());
+            }
+        }
     }
 
     private static boolean isLecternBook(ItemStack itemStack) {
@@ -235,7 +298,7 @@ public final class PlayerInteractListener implements Listener {
                         }
                         event.setCancelled(true);
                     }
-                    else if (isContainerBlock && Config.getConfig(world).ITEM_TRANSACTIONS) {
+                    else if (isContainerBlock && Config.getConfig(world).CONTAINER_TRANSACTIONS) {
                         Location location = null;
                         if (type.equals(Material.CHEST) || type.equals(Material.TRAPPED_CHEST) || BukkitAdapter.ADAPTER.isCopperChest(type)) {
                             Chest chest = (Chest) clickedBlock.getState();
@@ -282,14 +345,21 @@ public final class PlayerInteractListener implements Listener {
                 }
                 else {
                     if (shouldInspect(event)) {
-                        final BlockState finalBlock = event.getClickedBlock().getRelative(event.getBlockFace()).getState();
+                        final Block clickedBlock = event.getClickedBlock();
+                        final BlockFace face = event.getBlockFace();
+                        final Block fallbackBlock = face == null ? clickedBlock : clickedBlock.getRelative(face);
+                        final Block targetBlock = resolveInspectPlacementTarget(event, clickedBlock);
+                        final BlockState finalBlock = targetBlock.getState();
                         blockInspector.performAirBlockLookup(player, finalBlock);
 
                         ItemUtils.updateInventory(event.getPlayer());
+                        if (!targetBlock.equals(clickedBlock) && !targetBlock.equals(fallbackBlock)) {
+                            player.sendBlockChange(targetBlock.getLocation(), targetBlock.getBlockData());
+                        }
 
                         if (event.hasItem()) {
                             Material eventItem = event.getItem().getType();
-                            if (eventItem.isBlock() && (eventItem.createBlockData() instanceof Bisected)) {
+                            if (BlockUtils.isBlock(eventItem) && (eventItem.createBlockData() instanceof Bisected)) {
                                 int x = finalBlock.getX();
                                 int y = finalBlock.getY();
                                 int z = finalBlock.getZ();
@@ -298,7 +368,7 @@ public final class PlayerInteractListener implements Listener {
                                     Block blockBisected = world.getBlockAt(x, y + 1, z);
                                     player.sendBlockChange(blockBisected.getLocation(), blockBisected.getBlockData());
                                 }
-                                int worldMinHeight = BukkitAdapter.ADAPTER.getMinHeight(world);
+                                int worldMinHeight = BukkitAdapter.ADAPTER != null ? BukkitAdapter.ADAPTER.getMinHeight(world) : 0;
                                 if (y > worldMinHeight) {
                                     Block blockBisected = world.getBlockAt(x, y - 1, z);
                                     player.sendBlockChange(blockBisected.getLocation(), blockBisected.getBlockData());
@@ -311,6 +381,136 @@ public final class PlayerInteractListener implements Listener {
                 }
             }
         }
+    }
+
+    private static Block resolveInspectPlacementTarget(PlayerInteractEvent event, Block clickedBlock) {
+        BlockFace face = event.getBlockFace();
+        Block fallback = face == null ? clickedBlock : clickedBlock.getRelative(face);
+        if (!event.hasItem()) {
+            return fallback;
+        }
+
+        ItemStack item = event.getItem();
+        if (item == null) {
+            return fallback;
+        }
+
+        Material heldType = item.getType();
+        if (BlockUtils.isAir(heldType) || !BlockUtils.isBlock(heldType)) {
+            return fallback;
+        }
+
+        if ((heldType == Material.LILY_PAD || "FROGSPAWN".equals(heldType.name())) && clickedBlock.isLiquid()) {
+            return clickedBlock.getRelative(BlockFace.UP);
+        }
+
+        if (heldType == Material.SCAFFOLDING && clickedBlock.getType() == Material.SCAFFOLDING) {
+            return resolveScaffoldingPlacementTarget(event.getPlayer(), clickedBlock, face, fallback);
+        }
+
+        if (isBlockReplaceable(clickedBlock)) {
+            return clickedBlock;
+        }
+
+        if (canMergeIntoClickedBlock(event, clickedBlock, heldType, face)) {
+            return clickedBlock;
+        }
+
+        return fallback;
+    }
+
+    private static Block resolveScaffoldingPlacementTarget(Player player, Block clickedBlock, BlockFace face, Block fallback) {
+        BlockFace direction;
+        if (player != null && player.isSneaking()) {
+            direction = face;
+        }
+        else if (face == BlockFace.UP) {
+            direction = player != null ? player.getFacing() : BlockFace.UP;
+        }
+        else {
+            direction = BlockFace.UP;
+        }
+
+        if (direction == null) {
+            return fallback;
+        }
+
+        int maxDist = 7;
+        BlockData clickedData = clickedBlock.getBlockData();
+        if (clickedData instanceof Scaffolding) {
+            int dataMax = ((Scaffolding) clickedData).getMaximumDistance();
+            if (dataMax > 0) {
+                maxDist = dataMax;
+            }
+        }
+
+        World world = clickedBlock.getWorld();
+        int minHeight = world != null && BukkitAdapter.ADAPTER != null ? BukkitAdapter.ADAPTER.getMinHeight(world) : 0;
+        int maxHeight = world != null ? world.getMaxHeight() : 320;
+        int maxSteps = direction.getModY() == 0 ? maxDist : Math.max(1, maxHeight - minHeight);
+        Block cursor = clickedBlock.getRelative(direction);
+        for (int step = 0; step < maxSteps; step++) {
+            int y = cursor.getY();
+            if (y < minHeight || y >= maxHeight) {
+                return fallback;
+            }
+            if (cursor.getType() != Material.SCAFFOLDING) {
+                return isBlockReplaceable(cursor) ? cursor : fallback;
+            }
+            cursor = cursor.getRelative(direction);
+        }
+        return fallback;
+    }
+
+    private static boolean canMergeIntoClickedBlock(PlayerInteractEvent event, Block clickedBlock, Material heldType, BlockFace face) {
+        BlockData data = clickedBlock.getBlockData();
+        if (heldType == Material.SNOW && clickedBlock.getType() == Material.SNOW && data instanceof Snow) {
+            Snow snow = (Snow) data;
+            return face == BlockFace.UP && snow.getLayers() < snow.getMaximumLayers();
+        }
+        if (heldType == clickedBlock.getType() && data instanceof Slab) {
+            Slab slab = (Slab) data;
+            if (slab.getType() == Slab.Type.DOUBLE) {
+                return false;
+            }
+            if (face == BlockFace.UP) {
+                return slab.getType() == Slab.Type.BOTTOM;
+            }
+            if (face == BlockFace.DOWN) {
+                return slab.getType() == Slab.Type.TOP;
+            }
+            Vector clickedPos = BukkitAdapter.ADAPTER != null ? BukkitAdapter.ADAPTER.getClickedPosition(event) : null;
+            if (clickedPos == null) {
+                return false;
+            }
+            double y = clickedPos.getY();
+            double hitY = (y >= 0.0 && y <= 1.0) ? y : y - clickedBlock.getY();
+            return slab.getType() == Slab.Type.BOTTOM ? hitY > 0.5 : hitY <= 0.5;
+        }
+        if (heldType == clickedBlock.getType()) {
+            if (data instanceof SeaPickle) {
+                SeaPickle pickle = (SeaPickle) data;
+                return pickle.getPickles() < pickle.getMaximumPickles();
+            }
+            if (data instanceof TurtleEgg) {
+                TurtleEgg egg = (TurtleEgg) data;
+                return egg.getEggs() < egg.getMaximumEggs();
+            }
+            if (BukkitAdapter.ADAPTER != null && BukkitAdapter.ADAPTER.canIncrementBlockCount(data)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBlockReplaceable(Block block) {
+        if (PaperAdapter.ADAPTER != null) {
+            return PaperAdapter.ADAPTER.isReplaceable(block);
+        }
+        if (BukkitAdapter.ADAPTER != null) {
+            return BukkitAdapter.ADAPTER.isReplaceable(block);
+        }
+        return BukkitAdapter.isBasicReplaceable(block);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -394,18 +594,23 @@ public final class PlayerInteractListener implements Listener {
                         }
                     }
                     else if (BlockGroup.INTERACT_BLOCKS.contains(type)) {
-                        if (event.getHand() == EquipmentSlot.HAND && Config.getConfig(world).PLAYER_INTERACTIONS) {
+                        if (event.getHand() == EquipmentSlot.HAND) {
                             Block interactBlock = event.getClickedBlock();
-                            if (BlockGroup.DOORS.contains(type)) {
-                                int y = interactBlock.getY() - 1;
-                                Block blockUnder = interactBlock.getWorld().getBlockAt(interactBlock.getX(), y, interactBlock.getZ());
-
-                                if (blockUnder.getType().equals(type)) {
-                                    interactBlock = blockUnder;
-                                }
+                            if (type == Material.RESPAWN_ANCHOR) {
+                                handleRespawnAnchorInteract(player, world, interactBlock);
                             }
+                            else if (Config.getConfig(world).PLAYER_INTERACTIONS) {
+                                if (BlockGroup.DOORS.contains(type)) {
+                                    int y = interactBlock.getY() - 1;
+                                    Block blockUnder = interactBlock.getWorld().getBlockAt(interactBlock.getX(), y, interactBlock.getZ());
 
-                            Queue.queuePlayerInteraction(player.getName(), interactBlock.getLocation(), type, interactBlock.getBlockData().getAsString());
+                                    if (blockUnder.getType().equals(type)) {
+                                        interactBlock = blockUnder;
+                                    }
+                                }
+
+                                Queue.queuePlayerInteraction(player.getName(), interactBlock.getLocation(), type, interactBlock.getBlockData().getAsString());
+                            }
                         }
                     }
                     else if (BlockGroup.LIGHTABLES.contains(type)) {
@@ -451,7 +656,7 @@ public final class PlayerInteractListener implements Listener {
                                 if (config.PLAYER_INTERACTIONS) {
                                     Queue.queuePlayerInteraction(user, location, type, blockState.getBlockData().getAsString());
                                 }
-                                if (config.ITEM_TRANSACTIONS) {
+                                if (config.CONTAINER_TRANSACTIONS) {
                                     ItemStack before = ejecting ? record.clone() : new ItemStack(Material.AIR);
                                     ItemStack after = inserting ? hand.clone() : new ItemStack(Material.AIR);
                                     if (inserting) {
@@ -463,7 +668,7 @@ public final class PlayerInteractListener implements Listener {
                             }
                         }
                     }
-                    else if (type == Material.LECTERN && Config.getConfig(world).ITEM_TRANSACTIONS && event.useItemInHand() != Event.Result.DENY) {
+                    else if (type == Material.LECTERN && Config.getConfig(world).CONTAINER_TRANSACTIONS && event.useItemInHand() != Event.Result.DENY) {
                         BlockState blockState = block.getState();
                         if (blockState instanceof InventoryHolder) {
                             InventoryHolder inventoryHolder = (InventoryHolder) blockState;

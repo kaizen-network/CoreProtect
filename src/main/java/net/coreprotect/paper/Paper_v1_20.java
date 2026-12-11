@@ -7,6 +7,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.block.Sign;
 import org.bukkit.block.Skull;
 import org.bukkit.block.sign.Side;
+import org.bukkit.entity.CopperGolem;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.profile.PlayerTextures;
 
@@ -20,6 +22,25 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 public class Paper_v1_20 extends Paper_v1_19 {
 
     private volatile boolean missingSignInteractableSide;
+    private volatile boolean supportsCopperGolemState = true;
+
+    @Override
+    public boolean isCopperGolemInteracting(Entity entity) {
+        if (!supportsCopperGolemState) {
+            return false;
+        }
+        try {
+            if (!(entity instanceof CopperGolem)) {
+                return false;
+            }
+            CopperGolem.State state = ((CopperGolem) entity).getGolemState();
+            return state == CopperGolem.State.GETTING_ITEM || state == CopperGolem.State.DROPPING_ITEM;
+        }
+        catch (LinkageError e) {
+            supportsCopperGolemState = false;
+            return false;
+        }
+    }
 
     @Override
     public Boolean getSignInteractionSide(Sign sign, Player player) {
@@ -36,7 +57,7 @@ public class Paper_v1_20 extends Paper_v1_19 {
         try {
             side = sign.getInteractableSideFor(player);
         }
-        catch (NoSuchMethodError e) {
+        catch (LinkageError e) {
             missingSignInteractableSide = true;
             return null;
         }
@@ -48,12 +69,22 @@ public class Paper_v1_20 extends Paper_v1_19 {
         if (line < 0 || line >= 8) {
             return "";
         }
-        // https://docs.adventure.kyori.net/serializer/
-        if (line < 4) {
-            return LegacyComponentSerializer.legacySection().serialize(sign.getSide(Side.FRONT).line(line));
+        if (!isAdventureSupported()) {
+            return getLegacySignLine(sign, line);
         }
-        else {
-            return LegacyComponentSerializer.legacySection().serialize(sign.getSide(Side.BACK).line(line - 4));
+
+        try {
+            // https://docs.adventure.kyori.net/serializer/
+            if (line < 4) {
+                return LegacyComponentSerializer.legacySection().serialize(sign.getSide(Side.FRONT).line(line));
+            }
+            else {
+                return LegacyComponentSerializer.legacySection().serialize(sign.getSide(Side.BACK).line(line - 4));
+            }
+        }
+        catch (LinkageError e) {
+            disableAdventure();
+            return getLegacySignLine(sign, line);
         }
     }
 

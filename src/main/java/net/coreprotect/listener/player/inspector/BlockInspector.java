@@ -14,7 +14,6 @@ import net.coreprotect.bukkit.BukkitAdapter;
 import net.coreprotect.config.ConfigHandler;
 import net.coreprotect.database.lookup.BlockLookup;
 import net.coreprotect.thread.Scheduler;
-import net.coreprotect.utility.Chat;
 
 public class BlockInspector extends BaseInspector {
 
@@ -32,11 +31,19 @@ public class BlockInspector extends BaseInspector {
     }
 
     private void inspectHistory(Player player, BlockState blockState, Location signLocation, UUID entityUuid) {
+        World world = blockState != null ? blockState.getWorld() : null;
+        if (world == null && player != null) {
+            world = player.getWorld();
+        }
+        int rows = InspectorUiSupport.inspectorRows(world);
+        long inspectGeneration = ConfigHandler.inspectSessionStore().generation();
+        long requestSeq = InspectorUiSupport.acquireInspectRequestSeq(player);
         startInspection(player, () -> {
             withStatement(player, (connection, statement) -> {
-                String result = entityUuid == null ? BlockLookup.performLookup(null, statement, blockState, player, 0, 1, 7)
-                        : BlockLookup.performEntityLookup(null, statement, blockState, player, 1, 7, entityUuid);
-                Chat.sendLookupComponents(player, result);
+                String result = entityUuid == null
+                        ? BlockLookup.performLookup(null, statement, blockState, player, 0, 1, rows, null, inspectGeneration)
+                        : BlockLookup.performEntityLookup(null, statement, blockState, player, 1, rows, entityUuid, inspectGeneration);
+                InspectorUiSupport.deliverBlockResult(player, result, inspectGeneration, requestSeq);
             });
             if (signLocation != null) {
                 scheduleSignRefresh(player, signLocation);

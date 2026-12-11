@@ -18,6 +18,7 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.AbstractHorse;
+import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Ageable;
 import org.bukkit.entity.AnimalTamer;
@@ -141,7 +142,7 @@ public final class EntityDeathListener implements Listener {
         Queue.queueBlockBreak(user, block.getState(), Material.ARMOR_STAND, null, (int) entityLocation.getYaw());
     }
 
-    protected static void logEntityDeath(LivingEntity entity, String user) {
+    public static void logEntityDeath(LivingEntity entity, String user) {
         Config config = Config.getConfig(entity.getWorld());
         if (entity instanceof ArmorStand) {
             logArmorStandBreak((ArmorStand) entity, user, config);
@@ -460,7 +461,7 @@ public final class EntityDeathListener implements Listener {
     private static String getDamageUser(LivingEntity entity, EntityDamageEvent damage, Config config) {
         String user = EntityUtils.getBreakUser(EntityUtils.getDamager(damage), null);
         if (user != null) {
-            return "#lightning_bolt".equals(user) ? "#lightning" : user;
+            return user;
         }
 
         DamageCause cause = damage == null ? null : damage.getCause();
@@ -468,7 +469,7 @@ public final class EntityDeathListener implements Listener {
             return null;
         }
 
-        boolean skipGeneric = config.SKIP_GENERIC_DATA && (entity instanceof Zombie || entity instanceof Skeleton);
+        boolean skipGeneric = config.SKIP_GENERIC_DATA && (entity instanceof Zombie || entity instanceof AbstractSkeleton);
         switch (cause) {
             case FIRE:
                 return "#fire";
@@ -545,12 +546,16 @@ public final class EntityDeathListener implements Listener {
             return;
         }
 
+        boolean clearTracked = false;
         if (EntitySpawnTracking.isTrackedOrPendingIdentity(entity)) {
             EntityInteractionListener.flushPendingInteractions(entity);
             Queue.queueEntitySpawnRemoved(entity);
-            EntitySpawnTracking.clearTracking(entity.getUniqueId());
+            clearTracked = true;
         }
 
         logEntityDeath(entity, null);
+        if (clearTracked) {
+            EntitySpawnTracking.clearTracking(entity.getUniqueId());
+        }
     }
 }

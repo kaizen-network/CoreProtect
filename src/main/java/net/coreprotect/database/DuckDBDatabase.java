@@ -1,6 +1,9 @@
 package net.coreprotect.database;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -28,13 +31,20 @@ final class DuckDBDatabase {
             return;
         }
 
-        File databaseFile = new File(ConfigHandler.path, ConfigHandler.duckdb);
-        File parent = databaseFile.getParentFile();
+        Class.forName("org.duckdb.DuckDBDriver");
+        if (ConfigHandler.duckdb == null || ConfigHandler.duckdb.trim().isEmpty()) {
+            throw new IllegalArgumentException("Database path cannot be null or empty");
+        }
+        Path candidate = Paths.get(ConfigHandler.duckdb);
+        final Path databasePath = (candidate.isAbsolute() || ConfigHandler.path == null || ConfigHandler.path.trim().isEmpty())
+                ? candidate.toAbsolutePath().normalize()
+                : Paths.get(ConfigHandler.path).resolve(candidate).toAbsolutePath().normalize();
+        Path parent = databasePath.getParent();
         if (parent != null) {
-            parent.mkdirs();
+            Files.createDirectories(parent);
         }
 
-        DuckDBConnection connection = openFile(databaseFile, ConfigHandler.duckdbMemoryLimit, ConfigHandler.duckdbThreads);
+        DuckDBConnection connection = openFile(databasePath.toFile(), ConfigHandler.duckdbMemoryLimit, ConfigHandler.duckdbThreads);
         try (Statement statement = connection.createStatement()) {
             statement.execute("SET wal_autocheckpoint = '" + Database.DUCKDB_WAL_AUTOCHECKPOINT + "'");
         }
@@ -69,6 +79,15 @@ final class DuckDBDatabase {
     static synchronized Connection getConnection() throws Exception {
         open();
         return rootConnection.duplicate();
+    }
+
+    static synchronized boolean isOpen() {
+        try {
+            return rootConnection != null && !rootConnection.isClosed();
+        }
+        catch (SQLException e) {
+            return false;
+        }
     }
 
     static synchronized void close() throws Exception {
@@ -107,7 +126,8 @@ final class DuckDBDatabase {
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "entity_spawn (" + rowId(prefix, "entity_spawn") + ", time INTEGER, block_rowid BIGINT, kill_rowid INTEGER, uuid VARCHAR, wid INTEGER, current_wid INTEGER, origin_x DOUBLE, origin_y DOUBLE, origin_z DOUBLE, x DOUBLE, y DOUBLE, z DOUBLE, yaw FLOAT, pitch FLOAT, data BLOB, removed TINYINT)");
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "entity_map (" + rowId(prefix, "entity_map") + ", id INTEGER, entity VARCHAR)");
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "material_map (" + rowId(prefix, "material_map") + ", id INTEGER, material VARCHAR)");
-                statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "blockdata_map (" + rowId(prefix, "blockdata_map") + ", id INTEGER, data VARCHAR)");
+                statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "blockdata_map (" + rowId(prefix, "blockdata_map") + ", id INTEGER, data_hash VARCHAR, data VARCHAR)");
+                ensureBlockDataHashSchema(statement, prefix);
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "session (" + rowId(prefix, "session") + ", time INTEGER, \"user\" INTEGER, wid INTEGER, x INTEGER, y INTEGER, z INTEGER, action TINYINT)");
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "sign (" + rowId(prefix, "sign") + ", time INTEGER, \"user\" INTEGER, wid INTEGER, x INTEGER, y INTEGER, z INTEGER, action TINYINT, color INTEGER, color_secondary INTEGER, data TINYINT, waxed TINYINT, face TINYINT, line_1 VARCHAR, line_2 VARCHAR, line_3 VARCHAR, line_4 VARCHAR, line_5 VARCHAR, line_6 VARCHAR, line_7 VARCHAR, line_8 VARCHAR, rolled_back TINYINT DEFAULT 0)");
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS " + prefix + "skull (" + rowId(prefix, "skull") + ", time INTEGER, owner VARCHAR, skin VARCHAR)");
@@ -128,6 +148,11 @@ final class DuckDBDatabase {
                 connection.close();
             }
         }
+    }
+
+    static void ensureBlockDataHashSchema(Statement statement, String prefix) throws SQLException {
+        statement.executeUpdate("ALTER TABLE " + prefix + "blockdata_map ADD COLUMN IF NOT EXISTS data_hash VARCHAR");
+        statement.executeUpdate("CREATE UNIQUE INDEX IF NOT EXISTS " + prefix + "blockdata_map_hash_index ON " + prefix + "blockdata_map (data_hash)");
     }
 
     private static void validateEntityDataColumns(Connection connection, String prefix) throws SQLException {

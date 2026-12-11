@@ -109,7 +109,7 @@ public final class LiveDuckDBMigration implements Runnable {
 
     LiveDuckDBMigration(boolean compact, String memoryLimit, int threads, long rowsPerSecond, String testFail, long testHoldPauseMillis) {
         this.compact = compact;
-        this.sourceFile = new File(ConfigHandler.path, compact ? ConfigHandler.duckdb : ConfigHandler.sqlite);
+        this.sourceFile = ConfigHandler.resolveDatabasePath(compact ? ConfigHandler.duckdb : ConfigHandler.sqlite).toFile();
         this.target = targetFile(compact);
         this.memoryLimit = memoryLimit;
         this.threads = threads;
@@ -233,7 +233,7 @@ public final class LiveDuckDBMigration implements Runnable {
     }
 
     static File targetFile(boolean compact) {
-        return new File(ConfigHandler.path, ConfigHandler.duckdb + (compact ? ".compact" : ""));
+        return new File(ConfigHandler.resolveDatabasePath(ConfigHandler.duckdb) + (compact ? ".compact" : ""));
     }
 
     private String sourceName() {

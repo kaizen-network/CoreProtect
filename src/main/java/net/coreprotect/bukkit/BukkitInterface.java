@@ -23,6 +23,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Firework;
+import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Painting;
 import org.bukkit.entity.Player;
@@ -36,6 +37,7 @@ import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.util.Vector;
 
 /**
  * Interface for Bukkit API compatibility across different Minecraft versions.
@@ -62,6 +64,14 @@ public interface BukkitInterface {
      * @return true if the block is attached, false otherwise
      */
     boolean isAttached(Block block, Block scanBlock, BlockData blockData, int scanMin);
+
+    boolean isReplaceable(Block block);
+
+    Vector getClickedPosition(PlayerInteractEvent event);
+
+    default boolean canIncrementBlockCount(BlockData blockData) {
+        return false;
+    }
 
     /**
      * Gets the minimum height of a world.
@@ -305,6 +315,10 @@ public interface BukkitInterface {
     ItemStack getArrowItem(AbstractArrow arrow);
 
     LivingEntity getFireworkRider(Firework firework);
+
+    default Player getLightningCausingPlayer(LightningStrike lightning) {
+        return null;
+    }
 
     // --------------------------------------------------------------------------
     // Entity methods
@@ -559,6 +573,15 @@ public interface BukkitInterface {
      * @return the material of the block that caused the explosion
      */
     Material getExplodedBlock(BlockExplodeEvent event);
+
+    /**
+     * Gets the pre-explosion block state of the block that exploded
+     *
+     * @param event
+     *            The block explosion event
+     * @return the state of the block that caused the explosion
+     */
+    BlockState getExplodedBlockState(BlockExplodeEvent event);
 
     // --------------------------------------------------------------------------
     // Registry methods

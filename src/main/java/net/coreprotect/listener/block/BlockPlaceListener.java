@@ -1,5 +1,9 @@
 package net.coreprotect.listener.block;
 
+import java.util.Collections;
+import java.util.List;
+
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -10,6 +14,8 @@ import org.bukkit.block.data.Bisected.Half;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Lightable;
 import org.bukkit.block.data.Waterlogged;
+import org.bukkit.block.data.type.Bed;
+import org.bukkit.block.data.type.Gate;
 import org.bukkit.block.data.type.Stairs;
 import org.bukkit.block.data.type.TrapDoor;
 import org.bukkit.entity.Player;
@@ -41,11 +47,14 @@ public final class BlockPlaceListener extends Queue implements Listener {
             String bBlockData = null;
             BlockState blockReplaced = event.getBlockReplacedState();
             Material blockType = blockPlaced.getType();
+            List<BlockState> replacedBlockStates = event instanceof BlockMultiPlaceEvent ? ((BlockMultiPlaceEvent) event).getReplacedBlockStates() : null;
             boolean abort = false;
+            boolean placed = true;
 
             if (blockType == Material.LECTERN && blockReplaced.getType() == Material.LECTERN) {
                 // Logged by PlayerInteractListener; prevent a false lectern block-place record.
                 abort = true;
+                placed = false;
             }
             else if (BlockGroup.CONTAINERS.contains(blockType) || BlockGroup.DIRECTIONAL_BLOCKS.contains(blockType) || blockType.name().endsWith("_STAIRS")) {
                 BlockData blockData = blockPlaced.getBlockData();
@@ -63,6 +72,7 @@ public final class BlockPlaceListener extends Queue implements Listener {
 
                 if (!BlockGroup.FIRE.contains(itemType)) {
                     abort = true;
+                    placed = false;
                 }
             }
             else if (BlockGroup.LIGHTABLES.contains(blockType) && blockType == blockReplaced.getType()) {
@@ -71,6 +81,7 @@ public final class BlockPlaceListener extends Queue implements Listener {
                 BlockData blockReplacedData = blockReplaced.getBlockData();
                 if (blockPlacedData instanceof Lightable && blockReplacedData instanceof Lightable && ((Lightable) blockPlacedData).isLit() != ((Lightable) blockReplacedData).isLit()) {
                     abort = true;
+                    placed = false;
                 }
             }
 
@@ -85,8 +96,8 @@ public final class BlockPlaceListener extends Queue implements Listener {
                         blockState = lower;
                         blockData = lowerData;
                         blockReplaced = null;
-                        if (event instanceof BlockMultiPlaceEvent) {
-                            for (BlockState replaced : ((BlockMultiPlaceEvent) event).getReplacedBlockStates()) {
+                        if (replacedBlockStates != null) {
+                            for (BlockState replaced : replacedBlockStates) {
                                 if (replaced.getX() == lower.getX() && replaced.getY() == lower.getY() && replaced.getZ() == lower.getZ()) {
                                     blockReplaced = replaced;
                                     break;
@@ -106,6 +117,17 @@ public final class BlockPlaceListener extends Queue implements Listener {
                     CacheHandler.recordBlockSource(world, blockState.getX(), blockState.getY(), blockState.getZ(), player.getName(), blockType);
                 }
 
+                if (blockData instanceof Bed && replacedBlockStates != null) {
+                    for (BlockState replaced : replacedBlockStates) {
+                        if (replaced.getX() == blockState.getX() && replaced.getY() == blockState.getY() && replaced.getZ() == blockState.getZ()) {
+                            continue;
+                        }
+                        if (!BlockUtils.isAir(replaced.getType())) {
+                            Queue.queueBlockBreak(player.getName(), replaced, replaced.getType(), replaced.getBlockData().getAsString(), 0);
+                        }
+                    }
+                }
+
                 Queue.queueBlockPlace(player.getName(), blockState, blockPlaced.getType(), blockReplaced, null, -1, 0, bBlockData);
 
                 if (blockState instanceof Sign && Config.getConfig(world).SIGN_TEXT) {
@@ -120,7 +142,63 @@ public final class BlockPlaceListener extends Queue implements Listener {
                     }
                 }
             }
+
+            if (placed) {
+                queueFarmlandOrPathConversion(event, world, player, blockPlaced, blockType, replacedBlockStates);
+            }
         }
+    }
+
+    private static void queueFarmlandOrPathConversion(BlockPlaceEvent event, World world, Player player, Block blockPlaced, Material blockType, List<BlockState> replacedBlockStates) {
+        if (blockPlaced.getBlockData() instanceof Gate) {
+            return;
+        }
+        List<BlockState> placedStates = replacedBlockStates != null
+                ? replacedBlockStates
+                : Collections.singletonList(event.getBlockReplacedState());
+        if (placedStates == null || placedStates.isEmpty()) {
+            return;
+        }
+        int minHeight = BukkitAdapter.ADAPTER != null ? BukkitAdapter.ADAPTER.getMinHeight(world) : Integer.MIN_VALUE;
+        Boolean solid = null;
+        for (BlockState placedState : placedStates) {
+            if (placedState == null || placedState.getY() <= minHeight) {
+                continue;
+            }
+            Block below = world.getBlockAt(placedState.getX(), placedState.getY() - 1, placedState.getZ());
+            if (below == null || !isFarmlandOrPath(below.getType())) {
+                continue;
+            }
+            if (solid == null) {
+                solid = isSolidMaterial(blockType);
+            }
+            if (!solid) {
+                return;
+            }
+            BlockState belowState = below.getState();
+            Queue.queueBlockPlaceValidate(player.getName(), belowState, below, belowState, Material.DIRT, -1, 0, null, 2);
+        }
+    }
+
+    private static boolean isFarmlandOrPath(Material type) {
+        if (type == null) {
+            return false;
+        }
+        if (type == Material.FARMLAND) {
+            return true;
+        }
+        String name = type.name();
+        return "DIRT_PATH".equals(name) || "GRASS_PATH".equals(name);
+    }
+
+    private static boolean isSolidMaterial(Material type) {
+        if (type == null) {
+            return false;
+        }
+        if (Bukkit.getServer() == null) {
+            return !BlockUtils.isAir(type);
+        }
+        return type.isSolid();
     }
 
 }

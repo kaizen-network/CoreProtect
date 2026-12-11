@@ -12,6 +12,8 @@ import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.Sign;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.LivingEntity;
@@ -25,6 +27,7 @@ import com.destroystokyo.paper.entity.villager.ReputationType;
 
 import net.coreprotect.bukkit.BukkitAdapter;
 import net.coreprotect.model.entity.VillagerReputationData;
+import net.coreprotect.utility.AdapterMethods;
 
 public class PaperHandler extends PaperAdapter {
     private volatile boolean supportsSnapshotHolderLookup = true;
@@ -33,6 +36,9 @@ public class PaperHandler extends PaperAdapter {
     private volatile boolean supportsVillagerReputations = true;
     private volatile boolean supportsVillagerRestocks = true;
     private volatile boolean supportsTradeDiscounts = true;
+    private volatile boolean supportsBlockReplaceable = true;
+    private volatile boolean supportsAdventure = AdapterMethods.findType("net.kyori.adventure.text.Component") != null
+            && AdapterMethods.findType("net.kyori.adventure.audience.Audience") != null;
 
     @Override
     public LivingEntity getFireworkRider(Firework firework) {
@@ -97,6 +103,22 @@ public class PaperHandler extends PaperAdapter {
         }
 
         return block.getState();
+    }
+
+    @Override
+    public boolean isReplaceable(Block block) {
+        if (block == null) {
+            return false;
+        }
+        if (supportsBlockReplaceable) {
+            try {
+                return block.isReplaceable();
+            }
+            catch (LinkageError ignored) {
+                supportsBlockReplaceable = false;
+            }
+        }
+        return super.isReplaceable(block);
     }
 
     @Override
@@ -213,6 +235,69 @@ public class PaperHandler extends PaperAdapter {
             catch (LinkageError e) {
                 supportsTradeDiscounts = false;
             }
+        }
+    }
+
+    protected boolean isAdventureSupported() {
+        return supportsAdventure;
+    }
+
+    protected void disableAdventure() {
+        supportsAdventure = false;
+    }
+
+    protected String getLegacySignLine(Sign sign, int line) {
+        return super.getLine(sign, line);
+    }
+
+    @Override
+    public boolean sendComponent(CommandSender sender, String string, String bypass) {
+        if (!supportsAdventure || sender == null || string == null) {
+            return false;
+        }
+        try {
+            return PaperComponentChat.sendComponent(sender, string, bypass);
+        }
+        catch (LinkageError e) {
+            disableAdventure();
+            return false;
+        }
+        catch (UnsupportedOperationException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean sendMessage(CommandSender sender, String message) {
+        if (!supportsAdventure || sender == null || message == null) {
+            return false;
+        }
+        try {
+            return PaperComponentChat.sendMessage(sender, message);
+        }
+        catch (LinkageError e) {
+            disableAdventure();
+            return false;
+        }
+        catch (UnsupportedOperationException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean sendLink(CommandSender sender, String label, String display, String suffix, String url) {
+        if (!supportsAdventure || sender == null) {
+            return false;
+        }
+        try {
+            return PaperComponentChat.sendLink(sender, label, display, suffix, url);
+        }
+        catch (LinkageError e) {
+            disableAdventure();
+            return false;
+        }
+        catch (UnsupportedOperationException e) {
+            return false;
         }
     }
 }

@@ -26,6 +26,8 @@ import org.bukkit.plugin.Plugin;
 
 import net.coreprotect.bukkit.BukkitAdapter;
 import net.coreprotect.config.ConfigHandler;
+import net.coreprotect.utility.AdapterRegistry;
+import net.coreprotect.utility.MinecraftVersion;
 import net.coreprotect.utility.SkullProfileUtils;
 
 public class PaperAdapter implements PaperInterface {
@@ -42,40 +44,36 @@ public class PaperAdapter implements PaperInterface {
     public static final int PAPER_V1_20 = BukkitAdapter.BUKKIT_V1_20;
     public static final int PAPER_V1_21 = BukkitAdapter.BUKKIT_V1_21;
     public static final int PAPER_V1_21_5 = BukkitAdapter.BUKKIT_V1_21_5;
+    public static final int PAPER_V1_21_7 = BukkitAdapter.BUKKIT_V1_21_7;
     public static final int PAPER_V1_21_11 = BukkitAdapter.BUKKIT_V1_21_11;
     public static final int PAPER_V26_0 = BukkitAdapter.BUKKIT_V26_0;
     public static final int PAPER_V26_1 = BukkitAdapter.BUKKIT_V26_1;
     public static final int PAPER_V26_2 = BukkitAdapter.BUKKIT_V26_2;
     public static final int PAPER_V26_3 = BukkitAdapter.BUKKIT_V26_3;
+    public static final int PAPER_V26_4 = BukkitAdapter.BUKKIT_V26_4;
 
     public static void loadAdapter() {
-        int paperVersion = ConfigHandler.SERVER_VERSION;
-        if (!ConfigHandler.isPaper || paperVersion == PAPER_UNAVAILABLE) {
-            PaperAdapter.ADAPTER = new PaperAdapter();
-            return;
+        PaperAdapter.ADAPTER = resolveAdapter(ConfigHandler.isPaper, ConfigHandler.SERVER_VERSION);
+    }
+
+    static PaperInterface resolveAdapter(boolean paper, int paperVersion) {
+        if (!paper || paperVersion == PAPER_UNAVAILABLE) {
+            return new PaperAdapter();
         }
 
-        if (paperVersion >= PAPER_V26_2) {
-            PaperAdapter.ADAPTER = new Paper_v26_2();
-        }
-        else if (paperVersion >= PAPER_V26_1) {
-            PaperAdapter.ADAPTER = new Paper_v26_1();
-        }
-        else if (paperVersion >= PAPER_V26_0) {
-            PaperAdapter.ADAPTER = new Paper_v26_0();
-        }
-        else if (paperVersion >= PAPER_V1_20) {
-            PaperAdapter.ADAPTER = new Paper_v1_20();
-        }
-        else if (paperVersion >= PAPER_V1_19) {
-            PaperAdapter.ADAPTER = new Paper_v1_19();
-        }
-        else if (paperVersion >= PAPER_V1_17) {
-            PaperAdapter.ADAPTER = new Paper_v1_17();
-        }
-        else {
-            PaperAdapter.ADAPTER = new PaperHandler();
-        }
+        return Registry.ADAPTERS.resolve(paperVersion);
+    }
+
+    private static final class Registry {
+        private static final AdapterRegistry<PaperInterface> ADAPTERS = AdapterRegistry.<PaperInterface>builder(() -> (PaperInterface) new PaperHandler())
+                .register(MinecraftVersion.of(26, 2), () -> (PaperInterface) new Paper_v26_2())
+                .register(MinecraftVersion.of(26, 1), () -> (PaperInterface) new Paper_v26_1())
+                .register(MinecraftVersion.of(26, 0), () -> (PaperInterface) new Paper_v26_0())
+                .register(MinecraftVersion.of(1, 21, 7), () -> (PaperInterface) new Paper_v1_21_7())
+                .register(MinecraftVersion.of(1, 20), () -> (PaperInterface) new Paper_v1_20())
+                .register(MinecraftVersion.of(1, 19), () -> (PaperInterface) new Paper_v1_19())
+                .register(MinecraftVersion.of(1, 17), () -> (PaperInterface) new Paper_v1_17())
+                .build();
     }
 
     @Override
@@ -121,6 +119,11 @@ public class PaperAdapter implements PaperInterface {
     @Override
     public boolean isAttached(Block block, Block scanBlock, BlockData blockData, int scanMin) {
         return true;
+    }
+
+    @Override
+    public boolean isReplaceable(Block block) {
+        return BukkitAdapter.ADAPTER != null ? BukkitAdapter.ADAPTER.isReplaceable(block) : BukkitAdapter.isBasicReplaceable(block);
     }
 
     @Override

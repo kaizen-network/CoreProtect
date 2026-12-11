@@ -11,6 +11,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.Sign;
 import org.bukkit.block.Skull;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.LivingEntity;
@@ -20,6 +21,9 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.plugin.Plugin;
+
+import net.coreprotect.command.ui.UiForm;
+import net.coreprotect.command.ui.UiScreen;
 
 public interface PaperInterface {
 
@@ -40,6 +44,8 @@ public interface PaperInterface {
     public Boolean getSignInteractionSide(Sign sign, Player player);
 
     public boolean isAttached(Block block, Block scanBlock, BlockData blockData, int scanMin);
+
+    public boolean isReplaceable(Block block);
 
     public CompletableFuture<Boolean> teleportAsync(Entity entity, Location location);
 
@@ -84,5 +90,32 @@ public interface PaperInterface {
     public void addMerchantRecipeMeta(MerchantRecipe recipe, List<Object> recipeData);
 
     public void setMerchantRecipeMeta(MerchantRecipe recipe, List<?> recipeData);
+
+    default boolean sendComponent(CommandSender sender, String string, String bypass) {
+        return false;
+    }
+
+    default boolean sendMessage(CommandSender sender, String message) {
+        return false;
+    }
+
+    default boolean sendLink(CommandSender sender, String label, String display, String suffix, String url) {
+        return false;
+    }
+
+    default boolean supportsCommandUi(CommandSender sender) {
+        return false;
+    }
+
+    default boolean showUiScreen(Player player, UiScreen screen) {
+        return false;
+    }
+
+    default boolean showUiForm(Player player, UiForm form) {
+        return false;
+    }
+
+    default void closeUi(Player player) {
+    }
 
 }

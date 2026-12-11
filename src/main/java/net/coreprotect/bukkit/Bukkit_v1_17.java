@@ -14,6 +14,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Sign;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.type.Candle;
 import org.bukkit.block.data.type.PointedDripstone;
 import org.bukkit.entity.Axolotl;
 import org.bukkit.entity.Entity;
@@ -21,6 +22,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.GlowItemFrame;
 import org.bukkit.entity.Goat;
 import org.bukkit.entity.ItemFrame;
+import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -39,7 +41,8 @@ import net.coreprotect.utility.MaterialUtils;
  */
 public class Bukkit_v1_17 extends BukkitAdapter {
 
-    private static final boolean HAS_GLOWING_SIGN_UPDATE = hasGlowingSignUpdate();
+    private static final boolean HAS_GLOWING_SIGN_UPDATE = hasPublicMethod(Player.class, "sendSignChange", Location.class, String[].class, DyeColor.class, boolean.class);
+    private static final boolean HAS_LIGHTNING_CAUSING_PLAYER = hasPublicMethod(LightningStrike.class, "getCausingPlayer");
 
     /**
      * Initializes the Bukkit_v1_17 adapter with 1.17-specific block groups.
@@ -67,6 +70,7 @@ public class Bukkit_v1_17 extends BukkitAdapter {
         BlockGroup.TRACK_BOTTOM.addAll(List.of(Material.CAVE_VINES, Material.CAVE_VINES_PLANT, Material.HANGING_ROOTS, Material.SPORE_BLOSSOM));
 
         BlockGroup.VINES.add(Material.CAVE_VINES);
+        BlockGroup.MULTIFACE.add(Material.GLOW_LICHEN);
 
         BlockGroup.AMETHYST.addAll(List.of(Material.SMALL_AMETHYST_BUD, Material.MEDIUM_AMETHYST_BUD, Material.LARGE_AMETHYST_BUD, Material.AMETHYST_CLUSTER));
 
@@ -207,6 +211,15 @@ public class Bukkit_v1_17 extends BukkitAdapter {
     }
 
     @Override
+    public boolean canIncrementBlockCount(BlockData blockData) {
+        if (blockData instanceof Candle) {
+            Candle candle = (Candle) blockData;
+            return candle.getCandles() < candle.getMaximumCandles();
+        }
+        return super.canIncrementBlockCount(blockData);
+    }
+
+    @Override
     public int getMinHeight(World world) {
         return world.getMinHeight();
     }
@@ -253,14 +266,9 @@ public class Bukkit_v1_17 extends BukkitAdapter {
         }
     }
 
-    private static boolean hasGlowingSignUpdate() {
-        try {
-            Player.class.getMethod("sendSignChange", Location.class, String[].class, DyeColor.class, boolean.class);
-            return true;
-        }
-        catch (NoSuchMethodException e) {
-            return false;
-        }
+    @Override
+    public Player getLightningCausingPlayer(LightningStrike lightning) {
+        return HAS_LIGHTNING_CAUSING_PLAYER && lightning != null ? lightning.getCausingPlayer() : null;
     }
 
     @Override
@@ -292,6 +300,8 @@ public class Bukkit_v1_17 extends BukkitAdapter {
             case CAVE_VINES:
             case CAVE_VINES_PLANT:
                 return Material.GLOW_BERRIES;
+            case BIG_DRIPLEAF_STEM:
+                return Material.BIG_DRIPLEAF;
             default:
                 return super.getPlantSeeds(material);
         }
