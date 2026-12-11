@@ -44,7 +44,7 @@ final class DuckDBDatabase {
             Files.createDirectories(parent);
         }
 
-        DuckDBConnection connection = openFile(databasePath.toFile(), ConfigHandler.duckdbMemoryLimit, ConfigHandler.duckdbThreads);
+        DuckDBConnection connection = openFile(databasePath.toFile(), ConfigHandler.duckdbMemoryLimit, ConfigHandler.duckdbThreads, null);
         try (Statement statement = connection.createStatement()) {
             statement.execute("SET wal_autocheckpoint = '" + Database.DUCKDB_WAL_AUTOCHECKPOINT + "'");
         }
@@ -60,9 +60,16 @@ final class DuckDBDatabase {
         rootConnection = connection;
     }
 
-    static DuckDBConnection openFile(File databaseFile, String memoryLimit, int threads) throws Exception {
+    /**
+     * @param storageVersion
+     *            storage_compatibility_version for a file this call creates, or null for DuckDB's default.
+     */
+    static DuckDBConnection openFile(File databaseFile, String memoryLimit, int threads, String storageVersion) throws Exception {
         Class.forName("org.duckdb.DuckDBDriver");
         Properties properties = new Properties();
+        if (storageVersion != null) {
+            properties.setProperty("storage_compatibility_version", storageVersion);
+        }
         properties.setProperty("default_block_size", Integer.toString(Database.DUCKDB_BLOCK_SIZE));
         properties.setProperty("memory_limit", memoryLimit);
         properties.setProperty("threads", Integer.toString(threads));

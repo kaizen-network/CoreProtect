@@ -64,6 +64,10 @@ public final class LiveDuckDBMigration implements Runnable {
     // fresh row. Every other table only grows while rollback, restore and purge are blocked, so phase 2 copies only
     // the rows above what phase 1 already copied.
     private static final Set<String> RECOPY_TABLES = Set.of("user", "entity_spawn");
+    // DuckDB 2.0 writes new files as storage version 69, which DuckDB 1.5 (CoreProtect 25.1 builds) cannot open. The file this
+    // command creates keeps the 1.5 format, so a server can still go back to such a build afterwards. DuckDB 2.0 keeps a file's
+    // format when it opens and writes it later. Drop this once no server needs a 1.5 build.
+    private static final String TARGET_STORAGE_VERSION = "v1.5.0";
     // With compress-metadata on, these columns are stored through MetadataCompression, like the plugin's own writes.
     private static final Map<String, String> COMPRESSED_COLUMNS = Map.of("container", "metadata", "entity_container", "metadata", "item", "data");
     private static final long SAMPLE_EVERY_ROWID = 1_000L;
@@ -300,7 +304,7 @@ public final class LiveDuckDBMigration implements Runnable {
             copiedThrough.put(table, 0L);
         }
 
-        duck = DuckDBDatabase.openFile(target, memoryLimit, threads);
+        duck = DuckDBDatabase.openFile(target, memoryLimit, threads, TARGET_STORAGE_VERSION);
         createSchema();
         planColumns(source, sourceTables);
 
@@ -320,7 +324,7 @@ public final class LiveDuckDBMigration implements Runnable {
             // Drops whatever the DuckDB instance still holds from the copy. Without this the verify ran out of memory on a
             // large database (about 140 million rows) at 256MB and at 1GB, with the cap almost full before a 16 MiB request.
             closeTarget();
-            duck = DuckDBDatabase.openFile(target, memoryLimit, threads);
+            duck = DuckDBDatabase.openFile(target, memoryLimit, threads, TARGET_STORAGE_VERSION);
             logMemory("after reopening the new file");
         }
 
