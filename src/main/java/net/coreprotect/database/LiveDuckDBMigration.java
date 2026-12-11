@@ -37,6 +37,7 @@ import net.coreprotect.config.Config;
 import net.coreprotect.config.ConfigHandler;
 import net.coreprotect.config.DatabaseConfigWriter;
 import net.coreprotect.consumer.Consumer;
+import net.coreprotect.services.CoreProtectRuntime;
 import net.coreprotect.utility.Chat;
 import net.coreprotect.utility.Color;
 import net.coreprotect.utility.EntitySpawnTracking;
@@ -417,6 +418,11 @@ public final class LiveDuckDBMigration implements Runnable {
             if (!ConfigHandler.performInitialization(false, false) || !ConfigHandler.databaseType.isDuckDB()) {
                 throw new IllegalStateException(compact ? "the compacted file did not open" : "DuckDB did not initialize after the switch");
             }
+            // The switch reads config.yml again, so an edit made during the run would open another file or prefix.
+            File opened = ConfigHandler.resolveDatabasePath(ConfigHandler.duckdb).toFile();
+            if (!opened.equals(compact ? sourceFile : target) || !prefix.equals(ConfigHandler.prefix)) {
+                throw new IllegalStateException("config.yml was changed during the run: it now names " + opened.getName() + " with table prefix " + ConfigHandler.prefix + ", not the file and prefix this run wrote");
+            }
             if ("switch-error".equals(testFail)) {
                 throw new Error("test error requested after DuckDB was opened");
             }
@@ -504,6 +510,8 @@ public final class LiveDuckDBMigration implements Runnable {
         EntitySpawnTracking.invalidateDatabaseVerification();
         DuckDBRecovery.reset();
         DuckDBSpatialIndex.reset(); // also done when DuckDB closes and opens; keyed by URL, which a compaction keeps
+        Consumer.notifyConfigReloaded();
+        CoreProtectRuntime.active().setInitialSnapshot(ConfigHandler.captureReloadSnapshot()); // automatic DuckDB recovery reopens from this
     }
 
     // A connection with other settings to a file that is still open in this process is refused, so this read-only
