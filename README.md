@@ -20,14 +20,13 @@ This is the Kaizen Network fork of [PlayPro/CoreProtect](https://github.com/Play
 
 - On its first start the fork upgrades the database schema to version 25.2. Official CoreProtect 24.x then refuses to start on that database ("CoreProtect v25.0 or higher is required"). This happens even if you never use the features below. Back up the database while the server is stopped, before the first start; going back means restoring that backup and losing everything logged since.
 - Rows stored with `compress-metadata` on can only be read by builds that have this code.
-- The fork uses DuckDB 1.5.6.0, upstream 1.4.5.0. A DuckDB file opened and took writes in both versions in a test, so this alone does not block going back, but 1.4.5 brings back the checkpoint memory problem described below.
+- The fork and upstream use DuckDB JDBC 2.0.1.0. DuckDB 2.0 creates new database files in a storage format that DuckDB 1.5 cannot open; files it only opens and writes keep their format. The file `co migrate-duckdb` and `compact` create is written in the 1.5 format, so a server can still go back to an earlier fork build (25.1, DuckDB 1.5.6) after either one. A database the plugin creates on a fresh install uses the 2.0 format.
 
 It is built on upstream master and differs from it in these ways:
 
 - `co migrate-duckdb` moves a running server from SQLite to DuckDB without a restart: a background copy, a verify, then a short logging pause for the switch (0.2 to 1.3 s in the production runs). Failures go back to SQLite; the guide covers the rare case where that also fails. See [docs/duckdb-migration.md](docs/duckdb-migration.md).
 - `co migrate-duckdb compact` rewrites a live DuckDB file the same way, to drop free space. With `compress-metadata` on, it also compresses stored item metadata.
 - `compress-metadata` (config, default `false`) stores container, entity container and item metadata as zlib with a preset dictionary. It is lossless, but one-way: builds without this code cannot read compressed rows.
-- DuckDB JDBC 1.5.6.0 instead of 1.4.5.0, which could run out of memory in a checkpoint when a value was larger than one 128 KiB block.
 - Version 25.2, so the v25 schema patches run on upgraded databases. The upgrade is one-way: CoreProtect 24.x refuses the database afterwards.
 - SQLite temp files go to `plugins/CoreProtect/tmp`, so index builds work where `/tmp` is a small tmpfs (as in Pterodactyl containers). The setting applies to the whole server process, so other plugins' SQLite temp files go there too.
 - With `-Dcpbench=true`, timing lines for lookups, rollbacks, purges and the DuckDB spatial index. The benchmark and migration test tools in [lab/](lab/README.md) use them; results are in [lab/RESULTS.md](lab/RESULTS.md).

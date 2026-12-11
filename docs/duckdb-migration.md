@@ -43,6 +43,8 @@ Phase 2 is the short pause. It uses the same steps as `/co reload`: stop the log
 - verify them, move every row ID sequence past the copied rows, mark the file complete,
 - write `database-type: duckdb` into `config.yml` (other settings and comments stay), open DuckDB while keeping the world, material, block data, art and entity ids already in memory (see below), resume logging.
 
+The new file is written in the DuckDB 1.5 storage format (`storage_compatibility_version` `v1.5.0`). DuckDB 2.0 would otherwise create it in a format that DuckDB 1.5, and so the 25.1 builds, cannot open; when 2.0 opens and writes the file later, it keeps the 1.5 format. Tested: after a migration and a compaction with DuckDB 2.0.1, a 25.1 build (DuckDB 1.5.6) started on the file, and its lookups, rollbacks and restores worked.
+
 The source is only read, through the plugin's own SQLite driver, on a read-only connection. DuckDB's sqlite extension is never used inside the server (it would load a second SQLite library into the process). Rows are written with DuckDB's Appender.
 
 ## Which tables are copied how
@@ -86,6 +88,8 @@ After the switch, the first DuckDB write builds the spatial index from all copie
 ## Failures
 
 Any failure before `config.yml` is changed leaves SQLite active and untouched, resumes logging, unblocks rollback and purge, and renames the unfinished file to `database.duckdb.failed-<date>-<time>`. If opening DuckDB fails after `config.yml` was changed, including with a Java `Error` such as running out of memory, the migrator writes `database-type: sqlite` back and reopens SQLite. If even that fails, logging stays paused with a red console message (the same rule as a failed `/co reload`, so queued events are not lost), `database.duckdb` is left where it is because `config.yml` may still name it, and the fix is to set `database-type: sqlite` and run `/co reload` (tested, see below).
+
+The switch reads `config.yml` again. If `duckdb-file` or `table-prefix` was edited while the migration ran, it would open another file or prefix, so the switch fails instead and SQLite stays active. After a successful switch, DuckDB's automatic recovery reopens DuckDB, not SQLite.
 
 `database.duckdb.failed-*` files are not meant to be used. Delete them once you know why the migration failed.
 
